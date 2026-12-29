@@ -1,0 +1,20 @@
+# Build outputs and release packages (upload release .zip to GitHub Releases)
+build/
+dist/
+release/
+No Reward Timer/
+*.zip
+*.nro
+*.elf
+*.o
+*.obj
+*.d
+
+# Local IDE / Python / OS files
+.vscode/
+.vs/
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db
+desktop.ini

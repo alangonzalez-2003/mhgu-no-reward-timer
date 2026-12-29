@@ -1,0 +1,15 @@
+{
+  "manifest_version": 1,
+  "id": "alan/no-reward-timer",
+  "version": "1.0.0",
+  "name": "No Reward Timer",
+  "authors": ["Alan"],
+  "description": "Freezes the 180s/120s countdown timer on the quest rewards and talisman appraisal screens with a live Forge menu toggle (Insert).",
+  "gamebananalink": "",
+  "requires": {},
+  "conflicts": {},
+  "load": {
+    "after": [],
+    "before": []
+  }
+}
