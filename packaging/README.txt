@@ -27,3 +27,7 @@ Installation on Emulators (Ryujinx / Eden) with Forge:
 1. Requires MHGU Forge (v1.0.0 or newer).
 2. Copy "No Reward Timer\romfs\nativeNX\plugins\no_reward_timer.nro" into your
    emulator's mod folder under romfs\nativeNX\plugins\.
+
+Links:
+- GitHub: https://github.com/alangonzalez-2003/mhgu-no-reward-timer
+- GameBanana: https://gamebanana.com/mods/766437

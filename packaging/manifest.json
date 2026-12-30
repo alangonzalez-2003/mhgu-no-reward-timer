@@ -5,7 +5,7 @@
   "name": "No Reward Timer - Take Your Time",
   "authors": ["Alan"],
   "description": "Freezes the 180s quest reward & talisman appraisal timer and optionally the 120s post-quest summary screens, with live Forge menu toggles (Insert).",
-  "gamebananalink": "",
+  "gamebananalink": "https://gamebanana.com/mods/766437",
   "requires": {},
   "conflicts": {},
   "load": {

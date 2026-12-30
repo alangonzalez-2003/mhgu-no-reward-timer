@@ -2,6 +2,8 @@
 
 ![No Reward Timer Preview](assets/preview.jpg)
 
+**Download:** [GitHub Releases](https://github.com/alangonzalez-2003/mhgu-no-reward-timer/releases) · [GameBanana](https://gamebanana.com/mods/766437)
+
 A standalone **Forge** plugin (`no_reward_timer.nro`, **v1.1.0**) for **Monster Hunter Generations Ultimate** (v1.4.0, Title ID `0100770008DD8000`) that freezes the post-quest reward & talisman appraisal countdown timer (**180s**) and optionally the post-quest summary screens (**120s**), giving you unlimited time to inspect, send to the Item Box, or sell rewards.
 
 Compatible with **MHGU Recomp** (PC/Android, Forge 2.0.0 built-in) and **Switch / Emulators** (Ryujinx / Eden with MHGU Forge).
