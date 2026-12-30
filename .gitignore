@@ -2,6 +2,7 @@
 build/
 dist/
 release/
+notes/
 No Reward Timer/
 *.zip
 *.nro
@@ -9,6 +10,8 @@ No Reward Timer/
 *.o
 *.obj
 *.d
+*.psd
+*.docx
 
 # Local IDE / Python / OS files
 .vscode/

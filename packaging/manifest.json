@@ -1,10 +1,10 @@
 {
   "manifest_version": 1,
   "id": "alan/no-reward-timer",
-  "version": "1.0.0",
-  "name": "No Reward Timer",
+  "version": "1.1.0",
+  "name": "No Reward Timer - Take Your Time",
   "authors": ["Alan"],
-  "description": "Freezes the 180s/120s countdown timer on the quest rewards and talisman appraisal screens with a live Forge menu toggle (Insert).",
+  "description": "Freezes the 180s quest reward & talisman appraisal timer and optionally the 120s post-quest summary screens, with live Forge menu toggles (Insert).",
   "gamebananalink": "",
   "requires": {},
   "conflicts": {},

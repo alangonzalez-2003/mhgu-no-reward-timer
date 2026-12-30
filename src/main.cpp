@@ -1,9 +1,9 @@
-// No Reward Timer - Standalone Forge Plugin for MHGU v1.4.0 (Title ID 0100770008DD8000)
-// Compatible with MHGU Recomp (Forge 2.0.0) and Switch / Ryujinx (MHGU Forge).
+// No Reward Timer - Take Your Time
+// Standalone Forge Plugin for MHGU v1.4.0 (Title ID 0100770008DD8000)
+// Compatible with MHGU Recomp (Forge 2.0.0) and Switch / Emulators (MHGU Forge).
 //
 // Freezes uUIResult's countdown timer (+0x154, f32 seconds) across timed post-quest states
-// (rewards 2..5, talisman appraisal 6, and post-reward summary screens 8..15, 17) with a
-// live Dear ImGui toggle in Forge's Plugin UI and persistence in savedata:/no_reward_timer.ini.
+// with a live Dear ImGui toggle in Forge's Plugin UI and persistence in savedata:/no_reward_timer.ini.
 
 #include "forge_min.h"
 
@@ -19,23 +19,25 @@ constexpr uint32_t PROLOGUE_W0      = 0xE92D4010u; // push {r4, lr}
 constexpr uint32_t PROLOGUE_W1      = 0xE1A04000u; // mov  r4, r0
 constexpr uint32_t FORGE_LDR_PC     = 0xE51FF004u; // ldr  pc, [pc, #-4] (chained Forge hook)
 
-// uUIResult layout & timed-state bitmask (states 2..6, 8..15, 17)
-constexpr uint32_t RES_STATE_OFF    = 0x3Cu;
-constexpr uint32_t RES_LEFT_OFF     = 0x154u;
-constexpr uint32_t TIMED_STATES     = (0x7Cu | 0xFF00u | 0x20000u); // 0x2FF7Cu
+// uUIResult layout & timed-state bitmasks
+constexpr uint32_t RES_STATE_OFF           = 0x3Cu;
+constexpr uint32_t RES_LEFT_OFF            = 0x154u;
+constexpr uint32_t REWARD_APPRAISAL_STATES = 0x7Cu;                // States 2..6 (rewards & talisman appraisal, 180s)
+constexpr uint32_t TIMED_STATES            = (0x7Cu | 0xFF00u | 0x20000u); // + states 8..15, 17 (post-quest summaries, 120s)
 
 // IEEE-754 binary32 positive range (0.0f, 1000.0f): rejects <= 0, negatives, Inf and NaN without libm
 constexpr uint32_t F32_BITS_ZERO    = 0x00000000u; // 0.0f
 constexpr uint32_t F32_BITS_1000    = 0x447A0000u; // 1000.0f
 
-constexpr const char* PLUGIN_NAME   = "No Reward Timer";
+constexpr const char* PLUGIN_NAME   = "No Reward Timer - Take Your Time";
 constexpr const char* SETTINGS_PATH = "savedata:/no_reward_timer.ini";
 
 using ResultUpdateFn = uint32_t (*)(uint32_t res);
 
 ResultUpdateFn g_orig_result_update = nullptr;
 Hook           g_result_hook        = {};
-bool           g_enabled            = true;  // Enabled by default on first run
+bool           g_enabled            = true;  // Freeze 180s rewards & appraisal by default
+bool           g_freeze_summaries   = true;  // Also freeze 120s post-quest summaries by default
 bool           g_settings_loaded    = false; // True once savedata:/ has been checked
 bool           g_user_toggled       = false; // Prevents late load from overwriting a manual click
 uint32_t       g_held_state         = 0;
@@ -62,42 +64,53 @@ inline char to_lower(char c) {
     return (c >= 'A' && c <= 'Z') ? static_cast<char>(c + ('a' - 'A')) : c;
 }
 
-// Minimal parser for "enabled = 0|1|true|false|on|off" without libc dependencies.
+bool match_ini_key_bool(const char* buf, size_t len, size_t pos, const char* key, size_t key_len, bool* out) {
+    size_t k = 0;
+    while (k < key_len && (pos + k) < len && to_lower(buf[pos + k]) == key[k]) {
+        ++k;
+    }
+    if (k != key_len) return false;
+
+    size_t i = pos + key_len;
+    while (i < len && (buf[i] == ' ' || buf[i] == '\t')) ++i;
+    if (i >= len || buf[i] != '=') return false;
+    ++i;
+    while (i < len && (buf[i] == ' ' || buf[i] == '\t')) ++i;
+    if (i >= len) return false;
+
+    const char v = to_lower(buf[i]);
+    if (v == '0' || v == 'f') {
+        *out = false;
+        return true;
+    }
+    if (v == '1' || v == 't') {
+        *out = true;
+        return true;
+    }
+    if (v == 'o' && (i + 1) < len) {
+        const char v2 = to_lower(buf[i + 1]);
+        if (v2 == 'f') {
+            *out = false;
+            return true;
+        }
+        if (v2 == 'n') {
+            *out = true;
+            return true;
+        }
+    }
+    return false;
+}
+
+// Minimal parser for "enabled = ..." and "freeze_summaries = ..." without libc dependencies.
 void parse_settings_ini(const char* buf, size_t len) {
     size_t i = 0;
     while (i < len) {
         while (i < len && is_space(buf[i])) ++i;
         if (i >= len) break;
 
-        if (buf[i] == ';' || buf[i] == '#' || buf[i] == '[') {
-            while (i < len && buf[i] != '\n') ++i;
-            continue;
-        }
-
-        // Match key "enabled"
-        const char key[] = "enabled";
-        size_t k = 0;
-        while (k < 7 && (i + k) < len && to_lower(buf[i + k]) == key[k]) {
-            ++k;
-        }
-        if (k == 7) {
-            i += 7;
-            while (i < len && (buf[i] == ' ' || buf[i] == '\t')) ++i;
-            if (i < len && buf[i] == '=') {
-                ++i;
-                while (i < len && (buf[i] == ' ' || buf[i] == '\t')) ++i;
-                if (i < len) {
-                    const char v = to_lower(buf[i]);
-                    if (v == '0' || v == 'f') {
-                        g_enabled = false;
-                    } else if (v == '1' || v == 't') {
-                        g_enabled = true;
-                    } else if (v == 'o' && (i + 1) < len) {
-                        const char v2 = to_lower(buf[i + 1]);
-                        if (v2 == 'f') g_enabled = false;
-                        else if (v2 == 'n') g_enabled = true;
-                    }
-                }
+        if (buf[i] != ';' && buf[i] != '#' && buf[i] != '[') {
+            if (!match_ini_key_bool(buf, len, i, "enabled", 7, &g_enabled)) {
+                match_ini_key_bool(buf, len, i, "freeze_summaries", 16, &g_freeze_summaries);
             }
         }
 
@@ -130,21 +143,22 @@ void settings_try_load() {
 
     if (read_len > 0 && !g_user_toggled) {
         parse_settings_ini(buf, read_len);
-        forge_log(LOG_LEVEL_INFO, "[NoRewardTimer] Loaded %s (enabled=%d)",
-                  SETTINGS_PATH, g_enabled ? 1 : 0);
+        forge_log(LOG_LEVEL_INFO, "[NoRewardTimer] Loaded %s (enabled=%d, freeze_summaries=%d)",
+                  SETTINGS_PATH, g_enabled ? 1 : 0, g_freeze_summaries ? 1 : 0);
     }
 }
 
-void settings_save(bool enabled) {
+void settings_save(bool enabled, bool freeze_summaries) {
     if (!forge_fs_mountSaveData()) {
         forge_log(LOG_LEVEL_WARN, "[NoRewardTimer] Save data unavailable; could not save %s",
                   SETTINGS_PATH);
         return;
     }
 
-    const char* text = enabled ? "[Settings]\nenabled = 1\n"
-                               : "[Settings]\nenabled = 0\n";
-    constexpr size_t len = 23; // Exact byte length of both strings
+    char text[] = "enabled=1\nfreeze_summaries=1\n";
+    text[8]  = enabled ? '1' : '0';
+    text[27] = freeze_summaries ? '1' : '0';
+    constexpr size_t len = sizeof(text) - 1; // 29 bytes
 
     FsFile f = { nullptr };
     bool ok = false;
@@ -166,7 +180,8 @@ void settings_save(bool enabled) {
 uint32_t hook_result_update(uint32_t res) {
     if (g_enabled && is_valid_guest_ptr(res)) {
         const uint32_t state = *reinterpret_cast<const volatile uint32_t*>(res + RES_STATE_OFF);
-        if (state < 32u && ((TIMED_STATES >> state) & 1u) != 0u) {
+        const uint32_t active_mask = g_freeze_summaries ? TIMED_STATES : REWARD_APPRAISAL_STATES;
+        if (state < 32u && ((active_mask >> state) & 1u) != 0u) {
             const uint32_t bits = *reinterpret_cast<const volatile uint32_t*>(res + RES_LEFT_OFF);
             if (bits > F32_BITS_ZERO && bits < F32_BITS_1000) {
                 const float left = __builtin_bit_cast(float, bits);
@@ -247,8 +262,8 @@ FORGE_EXPORT void forge_onInit(void) {
     }
 
     forge_log(LOG_LEVEL_INFO,
-              "[NoRewardTimer] Hooked uUIResult::update @ 0x%08X (main+0x%X), enabled=%d",
-              target, OFF_RESULT_UPDATE, g_enabled ? 1 : 0);
+              "[NoRewardTimer] Hooked uUIResult::update @ 0x%08X (main+0x%X), enabled=%d, freeze_summaries=%d",
+              target, OFF_RESULT_UPDATE, g_enabled ? 1 : 0, g_freeze_summaries ? 1 : 0);
 }
 
 FORGE_EXPORT void forge_onUpdate(float /*dt*/) {
@@ -258,15 +273,33 @@ FORGE_EXPORT void forge_onUpdate(float /*dt*/) {
 }
 
 FORGE_EXPORT void forge_onImGuiRender(void) {
-    if (igTreeNode_Str("Sin tiempo limite en recompensas")) {
-        if (igCheckbox("Congelar temporizador de recompensas y talismanes", &g_enabled)) {
-            g_user_toggled = true;
+    if (igTreeNode_Str("No Reward Timer - Take Your Time")) {
+        bool changed = false;
+        if (igCheckbox("Freeze reward & appraisal timer (180s)", &g_enabled)) {
+            changed = true;
             if (!g_enabled) {
                 g_held_state = 0u;
             }
-            settings_save(g_enabled);
         }
-        igTextDisabled("Desactiva la cuenta regresiva (180s/120s) al terminar una mision.");
+        if (igCheckbox("Also freeze post-quest summaries (120s)", &g_freeze_summaries)) {
+            changed = true;
+            if (!g_freeze_summaries && g_held_state >= 7u) {
+                g_held_state = 0u;
+            }
+        }
+        if (changed) {
+            g_user_toggled = true;
+            settings_save(g_enabled, g_freeze_summaries);
+        }
+
+        igTextDisabled("Freezes the 180s/120s post-quest countdown while enabled.");
+        if (!g_orig_result_update) {
+            igTextDisabled("Status: Hook failed (check log.txt)");
+        } else if (g_held_state != 0u) {
+            igTextDisabled("Status: Hook active (holding timer)");
+        } else {
+            igTextDisabled("Status: Hook active (idle)");
+        }
         igTreePop();
     }
 }
